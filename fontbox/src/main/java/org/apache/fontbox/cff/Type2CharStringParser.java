@@ -39,7 +39,7 @@ public class Type2CharStringParser
 
     // The format allows 10 nested subroutine calls, but fonts in use exceed that. This is only a
     // safeguard against endless recursion.
-    protected static final int MAX_SUBR_NESTING = 50;
+    protected static final int MAX_SUBR_NESTING = 100;
 
     // Limit for the total number of subroutine bytes parsed for a single glyph. Subroutines that
     // call each other repeatedly can otherwise cause exponential work within the nesting limit.
@@ -161,7 +161,6 @@ public class Type2CharStringParser
         }
         glyphData.subrNesting++;
         parseSequence(subrBytes, globalSubrIndex, localSubrIndex, glyphData);
-        glyphData.subrNesting--;
         Object lastItem = glyphData.sequence.get(glyphData.sequence.size() - 1);
         if (lastItem instanceof CharStringCommand
                 && Type2KeyWord.RET == ((CharStringCommand) lastItem).getType2KeyWord())
