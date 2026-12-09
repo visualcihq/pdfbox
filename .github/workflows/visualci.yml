@@ -1,0 +1,53 @@
+name: VisualCI
+
+on:
+  push:
+    branches: [trunk]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    name: Render the test PDFs
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+      - name: Build PDFBox
+        run: mvn -B -ntp -q -pl app -am install -DskipTests
+      - name: Download the test PDFs from JIRA
+        # The pom skips these downloads with -DskipTests, so fetch them on their own.
+        run: mvn -B -ntp -q -pl pdfbox generate-test-resources
+      - name: Render the first pages of every test PDF
+        run: |
+          jar=$(find app/target -maxdepth 1 -name 'pdfbox-app-*.jar' ! -name '*sources*' ! -name '*javadoc*' | head -1)
+          mkdir -p corpus out
+          # The repository test files (named by path) and the files the build downloaded.
+          find . -path ./corpus -prune -o -path '*/src/test/resources/*' -name '*.pdf' -print | while read -r f; do
+            cp "$f" "corpus/$(echo "${f#./}" | sed 's|/src/test/resources/|_|; s|/|_|g')"
+          done
+          cp pdfbox/target/pdfs/*.pdf corpus/
+          # The file from PDFBOX-6308 that lost two glyphs to the nesting limit.
+          curl -sfL -o corpus/PDFJS-4100.pdf https://issues.apache.org/jira/secure/attachment/13086547/PDFJS-4100.pdf
+          find corpus -name '*.pdf' | wc -l
+          for f in corpus/*.pdf; do
+            name=$(basename "$f" .pdf)
+            mkdir -p "out/$name"
+            timeout 60 java -Djava.awt.headless=true -jar "$jar" render -i "$f" -format png -dpi 72 \
+              -endPage 10 -prefix "out/$name/page" </dev/null >/dev/null 2>&1 || echo "skipped $name"
+            rmdir "out/$name" 2>/dev/null || true
+          done
+          find out -name '*.png' | wc -l
+      - uses: DocSpring/visualci/clients/github-action@v0.2.44
+        with:
+          token: ${{ secrets.VISUALCI_TOKEN }}
+          upload: out
